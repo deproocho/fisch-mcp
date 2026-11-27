@@ -55,7 +55,7 @@ TOOLS_SCHEMA: list[dict[str, Any]] = [
         "description": (
             "Fetch, parse, and clean an Official Fisch Wiki (fischipedia.org) page or Page#Fragment "
             "into ultra-compact Markdown via MediaWiki's w/api.php (action=parse) at zero Firecrawl credit "
-            "cost. Strips MediaWiki UI chrome, hidden tooltips, navboxes, image/media URLs, wiki link URLs, "
+            "cost. Strips MediaWiki UI chrome, navboxes, image/media URLs, wiki link URLs, "
             "and non-gameplay sections ('Skins', 'Gallery', 'Catch Quips', 'Description') by default while "
             "keeping 'Trivia' and compacted 'Change History'; compacts Infobox stats, Mastery quests, and "
             "Fish values into dense bullet lists; expands _(Disambiguation) hatnotes; and extracts matching "

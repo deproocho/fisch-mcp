@@ -10,7 +10,7 @@ Provides:
 2. Zero-credit, zero-dependency MediaWiki HTML-to-Markdown DOM parser (`_DOMBuilder` +
    `convert_mw_html_to_markdown`) that converts expanded MediaWiki parser output directly
    into clean Markdown while preserving `https://static.wikitide.net/...` Infobox, Skin,
-   and Gallery images and stripping hidden tooltips, navboxes, filter widgets, and tiny
+   and Gallery images and stripping navboxes, filter widgets, and tiny
    inline icons (`<= 32px`).
 3. Universal MediaWiki support via `FISCHIPEDIA_BASE_URL` / `MEDIAWIKI_BASE_URL` and
    `FISCHIPEDIA_API_URL` / `MEDIAWIKI_API_URL` environment variables (defaults to
@@ -430,7 +430,6 @@ _VOID_TAGS = {
 _EXCLUDED_HTML_TAGS = {"style", "script", "link", "meta", "noscript", "header", "button"}
 
 _EXCLUDED_HTML_CLASSES = {
-    "ext-floatingui-content",
     "tabber__header",
     "filter-wrapper",
     "control-preview-minigame",
@@ -1197,7 +1196,6 @@ FISCHIPEDIA_INCLUDE_TAGS: list[str] = [
 ]
 
 FISCHIPEDIA_EXCLUDE_TAGS: list[str] = [
-    ".ext-floatingui-content",            # Hidden hover tooltips that fuse into stat text
     "#toc",                               # Table of Contents container
     ".toc",                               # Table of Contents class
     ".tabber__header",                    # Redundant Tabber tab-bar anchor links

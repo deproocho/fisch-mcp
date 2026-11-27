@@ -27,7 +27,7 @@ $SkillSrc  = Join-Path $ScriptDir "skills\fischipedia\SKILL.md"
 
 $UserBin = Join-Path $env:USERPROFILE ".local\bin"
 if ((Test-Path $UserBin) -and ($env:PATH -notlike "*$UserBin*")) {
-    $env:PATH = "$UserBin;$env:PATH"
+    $env:PATH = "$env:PATH;$UserBin"
 }
 
 $PythonCmd = Get-Command python -ErrorAction SilentlyContinue
@@ -43,36 +43,42 @@ $PyExe = $PythonCmd.Source
 Write-Host "==> Preparing fisch-mcp (server name: '$Name')..." -ForegroundColor Cyan
 
 $McpBin = $null
+$Manager = $null
 if (Get-Command uv -ErrorAction SilentlyContinue) {
-    if ($DryRun) {
-        Write-Host "  [dry-run] Would run: uv tool install --force `"$ScriptDir`""
-        $McpBin = "fisch-mcp"
-    } else {
-        Write-Host "  -> Installing package via uv tool install..."
-        uv tool install --force "$ScriptDir" | Out-Null
-        $Resolved = Get-Command fisch-mcp -ErrorAction SilentlyContinue
-        $McpBin = if ($Resolved) { $Resolved.Source } else { Join-Path $UserBin "fisch-mcp.exe" }
-    }
+    $Manager = "uv"
+    $InstallArgs = @("tool", "install", "--force")
+    $BinDir = uv tool dir --bin
 } elseif (Get-Command pipx -ErrorAction SilentlyContinue) {
+    $Manager = "pipx"
+    $InstallArgs = @("install", "--force")
+    $BinDir = pipx environment --value PIPX_BIN_DIR
+}
+
+if ($Manager) {
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($BinDir)) {
+        throw "Could not determine the executable directory from $Manager."
+    }
+    $McpBin = Join-Path $BinDir "fisch-mcp.exe"
+    $env:PATH = "$env:PATH;$BinDir"
     if ($DryRun) {
-        Write-Host "  [dry-run] Would run: pipx install --force `"$ScriptDir`""
-        $McpBin = "fisch-mcp"
+        Write-Host "  [dry-run] Would run: $Manager $InstallArgs `"$ScriptDir`""
     } else {
-        Write-Host "  -> Installing package via pipx..."
-        pipx install --force "$ScriptDir" | Out-Null
-        $Resolved = Get-Command fisch-mcp -ErrorAction SilentlyContinue
-        $McpBin = if ($Resolved) { $Resolved.Source } else { Join-Path $UserBin "fisch-mcp.exe" }
+        Write-Host "  -> Installing package via $Manager..."
+        & $Manager @InstallArgs $ScriptDir | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "$Manager installation failed (exit $LASTEXITCODE)." }
+        if (-not (Test-Path -LiteralPath $McpBin -PathType Leaf)) {
+            throw "Expected an executable at $McpBin after installation."
+        }
     }
 }
 
 if ($McpBin) {
     $StdioCmd = $McpBin
-    $StdioArgsJson = "[]"
+    $StdioArgs = @()
     $CliCmdStr = $McpBin
 } else {
     $StdioCmd = $PyExe
-    $EscapedPy = $ServerPy.Replace("\", "\\")
-    $StdioArgsJson = "[`"-u`", `"$EscapedPy`"]"
+    $StdioArgs = @("-u", $ServerPy)
     $CliCmdStr = "$PyExe -u `"$ServerPy`""
 }
 
@@ -99,9 +105,9 @@ from pathlib import Path
 path = Path(sys.argv[1]).expanduser()
 server_name = sys.argv[2]
 cmd = sys.argv[3]
-args = json.loads(sys.argv[4])
-inc_disabled = sys.argv[5] == "1"
-inc_auto = sys.argv[6] == "1"
+inc_disabled = sys.argv[4] == "1"
+inc_auto = sys.argv[5] == "1"
+args = sys.argv[6:]
 
 data = {}
 if path.exists():
@@ -140,7 +146,8 @@ mcp_servers[server_name] = entry
 path.parent.mkdir(parents=True, exist_ok=True)
 path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 '@
-    & $PyExe -c $PyCode $FilePath $Name $StdioCmd $StdioArgsJson $IncDis $IncAuto
+    $PyCode | & $PyExe - $FilePath $Name $StdioCmd $IncDis $IncAuto @StdioArgs
+    if ($LASTEXITCODE -ne 0) { throw "Failed to update $FilePath." }
     Write-Host "    [OK] Updated config: $FilePath" -ForegroundColor Green
 }
 
@@ -227,15 +234,16 @@ if ((Get-Command codex -ErrorAction SilentlyContinue) -or (Test-Path $CodexDir))
 import json, re, sys
 from pathlib import Path
 path = Path(sys.argv[1]).expanduser()
-name, cmd, args = sys.argv[2], sys.argv[3], json.loads(sys.argv[4])
+name, cmd, args = sys.argv[2], sys.argv[3], sys.argv[4:]
 path.parent.mkdir(parents=True, exist_ok=True)
 existing = path.read_text(encoding="utf-8") if path.exists() else ""
 block = f'[mcp_servers.{name}]\ncommand = {json.dumps(cmd)}\nargs = {json.dumps(args)}\n'
-pattern = re.compile(rf"^\[mcp_servers\.{re.escape(name)}\]\n(?:[^\[]*)", re.MULTILINE)
-updated = pattern.sub(block + "\n", existing) if pattern.search(existing) else f"{existing}\n\n{block}".lstrip("\n")
+pattern = re.compile(rf"^\[mcp_servers\.{re.escape(name)}\][ \t]*\n.*?(?=^[ \t]*\[|\Z)", re.MULTILINE | re.DOTALL)
+updated = pattern.sub(lambda _: block + "\n", existing) if pattern.search(existing) else f"{existing}\n\n{block}".lstrip("\n")
 path.write_text(updated, encoding="utf-8")
 '@
-            & $PyExe -c $PyToml $CodexToml $Name $StdioCmd $StdioArgsJson
+            $PyToml | & $PyExe - $CodexToml $Name $StdioCmd @StdioArgs
+            if ($LASTEXITCODE -ne 0) { throw "Failed to update $CodexToml." }
             Write-Host "    [OK] Updated config: $CodexToml" -ForegroundColor Green
         }
     }

@@ -55,7 +55,7 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-export PATH="$HOME/.local/bin:$PATH"
+export PATH="$PATH:$HOME/.local/bin"
 
 if ! command -v python3 >/dev/null 2>&1; then
   echo "Error: python3 (>=3.10) is required but was not found on PATH." >&2
@@ -65,23 +65,31 @@ fi
 echo "==> Preparing fisch-mcp (server name: '$SERVER_NAME')..."
 
 MCP_BIN=""
+install_cmd=()
 if command -v uv >/dev/null 2>&1; then
-  if [[ "$DRY_RUN" -eq 1 ]]; then
-    echo "  [dry-run] Would run: uv tool install --force \"$SCRIPT_DIR\""
-    MCP_BIN="fisch-mcp"
-  else
-    echo "  -> Installing package via uv tool install..."
-    uv tool install --force "$SCRIPT_DIR" >/dev/null
-    MCP_BIN="$(command -v fisch-mcp || echo "$HOME/.local/bin/fisch-mcp")"
-  fi
+  install_cmd=(uv tool install --force)
+  bin_dir="$(uv tool dir --bin)"
 elif command -v pipx >/dev/null 2>&1; then
+  install_cmd=(pipx install --force)
+  bin_dir="$(pipx environment --value PIPX_BIN_DIR)"
+fi
+
+if [[ -n "${install_cmd[0]:-}" ]]; then
+  if [[ -z "$bin_dir" ]]; then
+    echo "Error: ${install_cmd[0]} returned an empty executable directory." >&2
+    exit 1
+  fi
+  MCP_BIN="${bin_dir%/}/fisch-mcp"
+  export PATH="$PATH:$bin_dir"
   if [[ "$DRY_RUN" -eq 1 ]]; then
-    echo "  [dry-run] Would run: pipx install --force \"$SCRIPT_DIR\""
-    MCP_BIN="fisch-mcp"
+    echo "  [dry-run] Would run: ${install_cmd[*]} \"$SCRIPT_DIR\""
   else
-    echo "  -> Installing package via pipx..."
-    pipx install --force "$SCRIPT_DIR" >/dev/null
-    MCP_BIN="$(command -v fisch-mcp || echo "$HOME/.local/bin/fisch-mcp")"
+    echo "  -> Installing package via ${install_cmd[0]}..."
+    "${install_cmd[@]}" "$SCRIPT_DIR" >/dev/null
+    if [[ ! -f "$MCP_BIN" || ! -x "$MCP_BIN" ]]; then
+      echo "Error: expected an executable at $MCP_BIN after installation." >&2
+      exit 1
+    fi
   fi
 fi
 
@@ -203,10 +211,10 @@ args = json.loads(sys.argv[4])
 
 path.parent.mkdir(parents=True, exist_ok=True)
 existing = path.read_text(encoding="utf-8") if path.exists() else ""
-block = f'[mcp_servers.{name}]\ncommand = "{cmd}"\nargs = {json.dumps(args)}\n'
-pattern = re.compile(rf"^\[mcp_servers\.{re.escape(name)}\]\n(?:[^\[]*)", re.MULTILINE)
+block = f'[mcp_servers.{name}]\ncommand = {json.dumps(cmd)}\nargs = {json.dumps(args)}\n'
+pattern = re.compile(rf"^\[mcp_servers\.{re.escape(name)}\][ \t]*\n.*?(?=^[ \t]*\[|\Z)", re.MULTILINE | re.DOTALL)
 if pattern.search(existing):
-    updated = pattern.sub(block + "\n", existing)
+    updated = pattern.sub(lambda _: block + "\n", existing)
 else:
     sep = "\n" if existing and not existing.endswith("\n") else ""
     updated = f"{existing}{sep}\n{block}".lstrip("\n")
